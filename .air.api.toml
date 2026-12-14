@@ -1,0 +1,14 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/api ./cmd/api"
+entrypoint = ["./tmp/api"]
+include_ext = ["go", "mod", "sum"]
+exclude_dir = [".git", "tmp", "vendor", "cmd/worker"]
+exclude_regex = ["_test.go$"]
+poll = true
+delay = 500
+stop_on_error = true
+send_interrupt = true
+kill_delay = "6s"

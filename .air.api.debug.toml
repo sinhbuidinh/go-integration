@@ -1,0 +1,14 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -gcflags='all=-N -l' -o ./tmp/api-debug ./cmd/api"
+entrypoint = ["/go/bin/dlv", "exec", "./tmp/api-debug", "--headless", "--listen=0.0.0.0:2345", "--api-version=2", "--accept-multiclient", "--continue"]
+include_ext = ["go", "mod", "sum"]
+exclude_dir = [".git", "tmp", "vendor", "cmd/worker"]
+exclude_regex = ["_test.go$"]
+poll = true
+delay = 500
+stop_on_error = true
+send_interrupt = true
+kill_delay = "6s"

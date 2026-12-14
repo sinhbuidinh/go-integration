@@ -1,0 +1,5 @@
+services:
+  api:
+    command: ["air", "-c", ".air.api.debug.toml"]
+    ports:
+      - "127.0.0.1:2345:2345"
