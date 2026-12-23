@@ -41,9 +41,12 @@ services:
     command: ["air", "-c", ".air.worker.toml"]
     init: true
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       postgres:
         condition: service_healthy
     environment:
+      AMQP_URL: amqp://hub:${RABBITMQ_PASSWORD:-integration_hub_dev}@rabbitmq:5672/
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER:-integration_hub}
       PGPASSWORD: ${POSTGRES_PASSWORD:-integration_hub_dev}
@@ -58,6 +61,22 @@ services:
       - go_build:/root/.cache/go-build
     networks: [integration-hub-network]
     stop_grace_period: 12s
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: hub
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-integration_hub_dev}
+    networks: [integration-hub-network]
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
 
   postgres:
     image: postgres:16-alpine
@@ -82,6 +101,7 @@ networks:
   integration-hub-network:
 
 volumes:
+  rabbitmq_data:
   postgres_data:
   go_modules:
   go_build:

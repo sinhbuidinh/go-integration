@@ -1,6 +1,6 @@
 # Go Integration Hub
 
-Phase 2 adds a [bounded event worker](docs/worker.md) to [integration CRUD, signed webhooks and event queries](docs/api.md) backed by PostgreSQL. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
+Phase 3 connects [signed webhooks and event queries](docs/api.md) to a [RabbitMQ worker](docs/worker.md) through a PostgreSQL transactional outbox. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
 
 ## Run with Docker
 

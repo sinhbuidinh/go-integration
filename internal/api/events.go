@@ -72,9 +72,11 @@ func (s server) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Recheck configuration at insertion in case the secret rotated during verification.
-	row := s.db.QueryRow(ctx, `INSERT INTO events(integration_id,provider_event_id,event_type,payload)
+	row := s.db.QueryRow(ctx, `WITH saved AS (INSERT INTO events(integration_id,provider_event_id,event_type,payload)
  SELECT id,$2,$3,$4 FROM integrations WHERE id=$1 AND webhook_secret=$5 AND status='active'
- RETURNING `+eventFields, n, in.ID, in.Type, raw, sealed)
+ RETURNING `+eventFields+`), queued AS (
+ INSERT INTO outbox_messages(event_id) SELECT id FROM saved)
+ SELECT * FROM saved`, n, in.ID, in.Type, raw, sealed)
 	var e Event
 	if err := row.Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received); err != nil {
 		dbError(w, err)

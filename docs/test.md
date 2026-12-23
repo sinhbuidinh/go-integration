@@ -10,11 +10,26 @@ docker compose ps
 |---|---|
 | `docker compose exec worker go test -v ./...` | All unit tests |
 | `docker compose exec worker go test -race ./...` | Detect data races |
-| `docker compose exec worker go integration-test` | PostgreSQL integration tests |
+| `make integration-test` | PostgreSQL integration tests |
 | `docker compose exec worker go vet ./...` | Static analysis |
 | `docker compose exec -e TEST_POSTGRES=1 worker go test -v -count=1 ./...` | runs all Go tests, including PostgreSQL integration tests |
 | `docker compose exec -e TEST_POSTGRES=1 worker go test -v -count=1 ./internal/worker` | Test only worker package |
-| `docker compose exec worker go benchmark` | Worker performance |
+| `make benchmark` | Phase 2 pool performance |
+
+### Phase 3 broker recovery
+
+Create an empty test virtual host once per broker volume. The test temporarily unbinds its queue, publishes a persistent message and disconnects before acknowledgement. Use only this dedicated virtual host.
+
+```sh
+docker compose exec -T rabbitmq rabbitmqctl add_vhost phase3_test
+docker compose exec -T rabbitmq rabbitmqctl set_permissions -p phase3_test hub ".*" ".*" ".*"
+```
+
+Run the full suite with PostgreSQL temporary tables and the isolated broker queue.
+
+```sh
+docker compose run --rm --no-deps -e TEST_POSTGRES=1 worker sh -c 'export TEST_AMQP_URL=${AMQP_URL}phase3_test; go test -v -race -count=1 ./...'
+```
 
 ## 2.1 Explain
 1. Key takeaway: TEST_POSTGRES is a custom environment variable defined by our project. It has no built-in meaning to Go or Docker. Our test code uses it to enable database-dependent tests explicitly.

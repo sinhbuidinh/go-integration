@@ -66,12 +66,14 @@ func TestPostgres(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	// Private temporary tables keep tests independent from development data.
-	sql, err := os.ReadFile("../../migrations/000001_initial.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.Exec(ctx, strings.ReplaceAll(string(sql), "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"000001_initial.up.sql", "000002_outbox.up.sql"} {
+		sql, err := os.ReadFile("../../migrations/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(ctx, strings.ReplaceAll(string(sql), "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	h, err := New(db, make([]byte, 32))
 	if err != nil {
@@ -98,6 +100,10 @@ func TestPostgres(t *testing.T) {
 	call(401, "POST", hook, raw+" ", sig)
 	call(201, "POST", hook, raw, sig)
 	call(409, "POST", hook, raw, sig)
+	var queued int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM outbox_messages WHERE event_id=1").Scan(&queued); err != nil || queued != 1 {
+		t.Fatal(queued, err)
+	}
 	call(409, "DELETE", path+"/1", "", "")
 	if !strings.Contains(call(200, "GET", "/v1/events/1", "", ""), "payload") {
 		t.Fatal("missing payload")
@@ -113,6 +119,16 @@ func TestPostgres(t *testing.T) {
 	call(201, "POST", path, input, "")
 	call(204, "DELETE", path+"/2", "", "")
 	call(404, "GET", path+"/2", "", "")
+	if _, err := db.Exec(ctx, "ALTER TABLE outbox_messages ADD CHECK (event_id=1)"); err != nil {
+		t.Fatal(err)
+	}
+	second := strings.Replace(raw, "evt1", "evt2", 1)
+	mac.Reset()
+	mac.Write([]byte(second))
+	call(503, "POST", hook, second, fmt.Sprintf("sha256=%x", mac.Sum(nil)))
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&queued); err != nil || queued != 1 {
+		t.Fatal("event survived failed outbox insert", queued, err)
+	}
 	db.Close(ctx)
 	call(503, "GET", "/health/ready", "", "")
 	call(200, "GET", "/health/live", "", "")

@@ -32,7 +32,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return errors.New("invalid database configuration")
 	}
-	dbConfig.MaxConns = int32(cfg.Count)
+	dbConfig.MaxConns = int32(cfg.Count) + 1 // Reserve capacity for the publisher.
 	dbConfig.ConnConfig.ConnectTimeout = 3 * time.Second
 	db, err := pgxpool.NewWithConfig(ctx, dbConfig)
 	if err != nil {
