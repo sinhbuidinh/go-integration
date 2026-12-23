@@ -95,22 +95,9 @@ func handle(ctx context.Context, db database, log *slog.Logger, timeout time.Dur
 		log.Warn("rejecting malformed delivery")
 		return d.Reject(false)
 	}
-	job, cancel := context.WithTimeout(ctx, timeout)
-	outcome, err := process(job, db, m)
-	if errors.Is(job.Err(), context.DeadlineExceeded) && err != nil {
-		err = job.Err()
-	}
-	cancel()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
+	outcome, err := dispatch(ctx, db, log, timeout, m)
 	if err != nil {
-		recovery, stop := context.WithTimeout(ctx, 3*time.Second)
-		defer stop()
-		outcome, err = recordFailure(recovery, db, m, err)
-		if err != nil {
-			return err
-		}
+		return err
 	}
 	log.Info("event outcome", "event_id", m.EventID, "attempt", m.Attempt, "outcome", outcome)
 	return d.Ack(false)

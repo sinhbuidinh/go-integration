@@ -66,7 +66,7 @@ func TestPostgres(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	// Private temporary tables keep tests independent from development data.
-	for _, file := range []string{"000001_initial.up.sql", "000002_outbox.up.sql"} {
+	for _, file := range []string{"000001_initial.up.sql", "000002_outbox.up.sql", "000003_destinations.up.sql"} {
 		sql, err := os.ReadFile("../../migrations/" + file)
 		if err != nil {
 			t.Fatal(err)
@@ -98,7 +98,17 @@ func TestPostgres(t *testing.T) {
 	call(200, "PUT", path+"/1", input, "")
 	call(401, "POST", hook, raw, "")
 	call(401, "POST", hook, raw+" ", sig)
+	if _, err := db.Exec(ctx, "INSERT INTO destinations(url) VALUES('https://example.invalid'); UPDATE integrations SET destination_id=1"); err != nil {
+		t.Fatal(err)
+	}
 	call(201, "POST", hook, raw, sig)
+	if _, err := db.Exec(ctx, "UPDATE integrations SET destination_id=NULL"); err != nil {
+		t.Fatal(err)
+	}
+	var destination int64
+	if err := db.QueryRow(ctx, "SELECT destination_id FROM events WHERE id=1").Scan(&destination); err != nil || destination != 1 {
+		t.Fatal(destination, err)
+	}
 	call(409, "POST", hook, raw, sig)
 	var queued int
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM outbox_messages WHERE event_id=1").Scan(&queued); err != nil || queued != 1 {

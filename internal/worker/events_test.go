@@ -25,12 +25,19 @@ func testDB(t *testing.T) *pgx.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close(context.Background()) })
-	_, err = db.Exec(ctx, `CREATE TEMP TABLE events(id bigint primary key,provider_event_id text,event_type text,payload jsonb,status text);
+	_, err = db.Exec(ctx, `CREATE TEMP TABLE integrations(id bigint primary key); CREATE TEMP TABLE events(id bigint primary key,provider_event_id text,event_type text,payload jsonb,status text);
  INSERT INTO events VALUES (1,'x','push','{"id":"x","type":"push","data":{}}','received'),(2,'y','push','{}','received')`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sql, err := os.ReadFile("../../migrations/000002_outbox.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, strings.ReplaceAll(string(sql), "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
+		t.Fatal(err)
+	}
+	sql, err = os.ReadFile("../../migrations/000003_destinations.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
