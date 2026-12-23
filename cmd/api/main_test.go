@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"integration-hub/internal/api"
 )
 
 func TestRoutes(t *testing.T) {
@@ -19,7 +21,11 @@ func TestRoutes(t *testing.T) {
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			routes().ServeHTTP(response, httptest.NewRequest(tc.method, tc.path, nil))
+			handler, err := api.New(nil, make([]byte, 32))
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler.ServeHTTP(response, httptest.NewRequest(tc.method, tc.path, nil))
 			if response.Code != tc.status {
 				t.Fatalf("status = %d; want %d", response.Code, tc.status)
 			}

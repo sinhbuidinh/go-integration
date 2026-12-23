@@ -3,3 +3,4 @@ RUN go install github.com/air-verse/air@v1.63.7 \
     && go install github.com/go-delve/delve/cmd/dlv@v1.25.2
 WORKDIR /workspace
 CMD ["air", "-c", ".air.api.toml"]
+RUN go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.3
