@@ -1,6 +1,6 @@
 # Go Integration Hub
 
-Phase 1 provides [integration CRUD, signed webhooks and event queries](docs/api.md) backed by PostgreSQL. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
+Phase 2 adds a [bounded event worker](docs/worker.md) to [integration CRUD, signed webhooks and event queries](docs/api.md) backed by PostgreSQL. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
 
 ## Run with Docker
 
@@ -10,7 +10,7 @@ Use Docker with Linux containers and the Compose plugin. Run these commands from
 docker compose up -d --build --wait
 docker compose run --rm api migrate -path migrations -database postgres://postgres:5432/?sslmode=disable up
 docker compose ps
-docker compose logs --tail 30 api postgres
+docker compose logs --tail 30 api worker postgres
 curl http://127.0.0.1:8080/health/ready
 docker compose exec postgres pg_isready -h 127.0.0.1 -U integration_hub -d integration_hub
 ```

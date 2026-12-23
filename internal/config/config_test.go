@@ -53,3 +53,19 @@ func TestLoadAPIRejectsInvalidConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkerConfig(t *testing.T) {
+	t.Setenv("WORKER_COUNT", "0")
+	if _, err := LoadWorker(); err == nil {
+		t.Fatal("accepted zero workers")
+	}
+	t.Setenv("WORKER_COUNT", "20")
+	t.Setenv("JOB_TIMEOUT", "-1s")
+	if _, err := LoadWorker(); err == nil {
+		t.Fatal("accepted negative timeout")
+	}
+	t.Setenv("JOB_TIMEOUT", "3s")
+	if cfg, err := LoadWorker(); err != nil || cfg.Count != 20 || cfg.Timeout.String() != "3s" {
+		t.Fatal(cfg, err)
+	}
+}

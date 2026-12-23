@@ -33,3 +33,13 @@ migrate-version:
 	docker compose run --rm api sh -c 'migrate -path migrations -database "$$DATABASE_URL" version'
 integration-test:
 	docker compose run --rm -e TEST_POSTGRES=1 api go test -count=1 ./...
+
+.PHONY: logs-worker restart-worker shell-worker benchmark
+logs-worker:
+	docker compose logs -f worker
+restart-worker:
+	docker compose restart worker
+shell-worker:
+	docker compose exec worker sh
+benchmark:
+	docker compose run --rm --no-deps worker go test -run TestLoad -v -bench BenchmarkPool -benchmem ./internal/worker

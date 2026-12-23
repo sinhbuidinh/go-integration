@@ -2,24 +2,59 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"integration-hub/internal/bootstrap"
 	"integration-hub/internal/config"
+	"integration-hub/internal/worker"
 )
 
-func main() {
-	bootstrap.Main("worker", run)
-}
+func main() { bootstrap.Main("worker", run) }
 
 func run(ctx context.Context) error {
 	level, err := config.LoadLogLevel()
 	if err != nil {
 		return fmt.Errorf("load worker configuration: %w", err)
 	}
+	cfg, err := config.LoadWorker()
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	logger := bootstrap.Logger("worker", level)
-	logger.Info("worker started")
-	<-ctx.Done()
-	logger.Info("worker stopped")
-	return nil
+	dbConfig, err := pgxpool.ParseConfig("")
+	if err != nil {
+		return errors.New("invalid database configuration")
+	}
+	dbConfig.MaxConns = int32(cfg.Count)
+	dbConfig.ConnConfig.ConnectTimeout = 3 * time.Second
+	db, err := pgxpool.NewWithConfig(ctx, dbConfig)
+	if err != nil {
+		return errors.New("cannot initialize database pool")
+	}
+	logger.Info("worker started", "workers", cfg.Count, "timeout", cfg.Timeout)
+	done := make(chan error, 1)
+	go func() {
+		err := worker.Serve(ctx, db, logger, cfg.Count, cfg.Timeout)
+		db.Close()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		logger.Info("worker stopped")
+		return err
+	case <-time.After(5 * time.Second):
+		return errors.New("worker shutdown exceeded 5 seconds")
+	}
 }

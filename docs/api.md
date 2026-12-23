@@ -37,7 +37,7 @@ curl "$base/events?integration_id=1&event_type=order.created&status=received&lim
 curl "$base/events/1"
 ```
 
-The webhook returns 201 with a summary. The list returns an array of summaries ordered by descending ID. Detail adds the complete JSON envelope as `payload`.
+The webhook returns 201 with a summary. The [worker](worker.md) can change received to processed or failed before the next read. Omit the status filter to see all states. The list returns an array of summaries ordered by descending ID. Detail adds the complete JSON envelope as `payload`.
 
 ```json
 {"id":1,"integration_id":1,"provider_event_id":"evt-1","event_type":"order.created","status":"received","received_at":"2026-12-23T01:01:00Z"}
@@ -58,4 +58,3 @@ Errors use a single `error` string. Expect 400 for invalid input, 404 for missin
 - `integrations.go` separates write input from public structs. Scan fills fields through pointers. List queries collect rows into slices.
 - `events.go` compares HMACs with hmac.Equal, then checks the active integration and encrypted secret again inside INSERT. PostgreSQL commits the insert as one statement. A unique constraint resolves concurrent retries. Only fixed SQL fragments are joined. Values travel separately as parameters.
 - `make test` runs unit and httptest checks. `make integration-test` also exercises the routes with a dedicated PostgreSQL connection and temporary tables derived from migration 1. Closing the connection tests the failure path and removes temporary data.
-

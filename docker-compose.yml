@@ -34,6 +34,31 @@ services:
       retries: 30
       start_period: 20s
 
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: ["air", "-c", ".air.worker.toml"]
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-integration_hub}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-integration_hub_dev}
+      PGDATABASE: ${POSTGRES_DB:-integration_hub}
+      PGSSLMODE: disable
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WORKER_COUNT: ${WORKER_COUNT:-4}
+      JOB_TIMEOUT: ${JOB_TIMEOUT:-5s}
+    volumes:
+      - .:/workspace
+      - go_modules:/go/pkg/mod
+      - go_build:/root/.cache/go-build
+    networks: [integration-hub-network]
+    stop_grace_period: 12s
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped

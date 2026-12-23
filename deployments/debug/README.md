@@ -1,4 +1,4 @@
-# Debug the Phase 0 API
+# Debug the API
 
 From the repository root, start the API with the debugging override.
 
@@ -13,7 +13,7 @@ Use this launch configuration in VS Code with the Go extension. See the [Go exte
 
 ```json
 {
-  "name": "Attach to Phase 0 API",
+  "name": "Attach to API",
   "type": "go",
   "request": "attach",
   "mode": "remote",
@@ -28,4 +28,6 @@ Use this launch configuration in VS Code with the Go extension. See the [Go exte
 
 In GoLand, create a **Go Remote** configuration with host `127.0.0.1` and port `2345`. Open the repository root as your project. Set a breakpoint in the health handler and request `/healthz` to exercise the attachment.
 
-Restore the normal API service with `docker compose up -d --force-recreate --no-deps api`.
+The override also runs the worker under Delve. Duplicate the attach configuration with port 2346 and set a breakpoint in internal/worker/events.go at process. Send a signed webhook to trigger it.
+
+Restore normal services with `docker compose up -d --force-recreate --no-deps api worker`.
