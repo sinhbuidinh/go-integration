@@ -46,6 +46,10 @@ func TestCircuit(t *testing.T) {
 			t.Fatalf("step %d got %s %v", i, got, err)
 		}
 	}
+	var attempts int
+	if err := db.QueryRow(t.Context(), "SELECT count(*) FROM delivery_attempts WHERE finished_at IS NOT NULL AND ((http_status=503 AND outcome='retry') OR (http_status=200 AND outcome='processed'))").Scan(&attempts); err != nil || attempts != 5 {
+		t.Fatal(attempts, err)
+	}
 	var closed bool
 	if err := db.QueryRow(t.Context(), "SELECT open_until IS NULL AND failures=0 FROM destinations").Scan(&closed); err != nil || !closed || calls.Load() != 5 {
 		t.Fatal(closed, calls.Load(), err)
@@ -73,7 +77,7 @@ func TestConcurrentWorkers(t *testing.T) {
 	for _, db := range []*pgx.Conn{a, b} {
 		execute(t, db, "SET search_path TO "+schema)
 	}
-	for _, name := range []string{"000001_initial", "000002_outbox", "000003_destinations"} {
+	for _, name := range []string{"000001_initial", "000002_outbox", "000003_destinations", "000004_visibility"} {
 		sql, err := os.ReadFile("../../migrations/" + name + ".up.sql")
 		if err != nil {
 			t.Fatal(err)
@@ -135,7 +139,7 @@ func TestDestinationTimeout(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	if err := (reservation{url: server.URL}).post(ctx, message{1, 1}); !retryable(err) {
+	if err := (&reservation{url: server.URL}).post(ctx, message{1, 1}); !retryable(err) {
 		t.Fatal(err)
 	}
 }

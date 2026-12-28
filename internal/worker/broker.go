@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"integration-hub/internal/obs"
 	"log/slog"
 	"net"
 	"os"
@@ -43,6 +46,7 @@ func publisher(ch *amqp.Channel) (publishFunc, error) {
 			return err
 		}
 		confirmation, err := ch.PublishWithDeferredConfirmWithContext(ctx, exchange, route, true, false, amqp.Publishing{
+			CorrelationId: obs.ID(ctx), Headers: amqp.Table{"traceparent": obs.Parent(ctx)}, Timestamp: time.Now(),
 			DeliveryMode: amqp.Persistent, ContentType: "application/json", Body: body})
 		if err != nil {
 			return err
@@ -95,8 +99,23 @@ func handle(ctx context.Context, db database, log *slog.Logger, timeout time.Dur
 		log.Warn("rejecting malformed delivery")
 		return d.Reject(false)
 	}
+	parent, _ := d.Headers["traceparent"].(string)
+	ctx, span := obs.Start(ctx, d.CorrelationId, parent, "event.process", trace.SpanKindConsumer)
+	defer span.End()
+	log = obs.Logger(ctx, log)
+	start := time.Now()
+	obs.Active.Inc()
+	defer obs.Active.Dec()
 	outcome, err := dispatch(ctx, db, log, timeout, m)
 	if err != nil {
+		outcome = "error"
+	}
+	obs.Jobs.WithLabelValues(outcome).Observe(time.Since(start).Seconds())
+	if err != nil || outcome == "failed" {
+		span.SetStatus(codes.Error, "processing failed")
+	}
+	if err != nil {
+		log.Warn("processing interrupted", "event_id", m.EventID, "attempt", m.Attempt)
 		return err
 	}
 	log.Info("event outcome", "event_id", m.EventID, "attempt", m.Attempt, "outcome", outcome)

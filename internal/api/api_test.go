@@ -23,6 +23,7 @@ func request(t *testing.T, h http.Handler, code int, method, path, body, sig str
 	if sig != "" {
 		r.Header.Set("X-Signature", sig)
 	}
+	r.Header.Set("X-Correlation-ID", "test-correlation")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != code || code != 204 && !json.Valid(w.Body.Bytes()) {
@@ -66,7 +67,7 @@ func TestPostgres(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	// Private temporary tables keep tests independent from development data.
-	for _, file := range []string{"000001_initial.up.sql", "000002_outbox.up.sql", "000003_destinations.up.sql"} {
+	for _, file := range []string{"000001_initial.up.sql", "000002_outbox.up.sql", "000003_destinations.up.sql", "000004_visibility.up.sql"} {
 		sql, err := os.ReadFile("../../migrations/" + file)
 		if err != nil {
 			t.Fatal(err)
@@ -115,7 +116,11 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(queued, err)
 	}
 	call(409, "DELETE", path+"/1", "", "")
-	if !strings.Contains(call(200, "GET", "/v1/events/1", "", ""), "payload") {
+	detail := call(200, "GET", "/v1/events/1", "", "")
+	if !strings.Contains(detail, `"correlation_id":"test-correlation"`) || !strings.Contains(detail, `"delivery_attempts":[]`) {
+		t.Fatal(detail)
+	}
+	if !strings.Contains(detail, "payload") {
 		t.Fatal("missing payload")
 	}
 	if !strings.Contains(call(200, "GET", "/v1/events?limit=1&integration_id=1&event_type=push&status=received", "", ""), "evt1") {

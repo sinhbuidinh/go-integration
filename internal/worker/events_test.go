@@ -44,6 +44,13 @@ func testDB(t *testing.T) *pgx.Conn {
 	if _, err = db.Exec(ctx, strings.ReplaceAll(string(sql), "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
 		t.Fatal(err)
 	}
+	sql, err = os.ReadFile("../../migrations/000004_visibility.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, strings.ReplaceAll(string(sql), "CREATE TABLE", "CREATE TEMP TABLE")); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 
@@ -149,7 +156,7 @@ func TestBrokerRestartDelivery(t *testing.T) {
 			return errors.New("publish failed")
 		}
 		d, ok, err := ch.Get(queue, false)
-		if err != nil || !ok || d.DeliveryMode != amqp.Persistent {
+		if err != nil || !ok || d.DeliveryMode != amqp.Persistent || d.CorrelationId == "" {
 			return errors.New("missing persistent delivery")
 		}
 		// Commit, then lose the consumer connection without acknowledging.

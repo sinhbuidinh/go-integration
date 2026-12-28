@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"encoding/json"
 	"errors"
+	"integration-hub/internal/obs"
 	"io"
 	"mime"
 	"net/http"
@@ -54,7 +55,7 @@ func New(db DB, key []byte) (http.Handler, error) {
 	mux.HandleFunc("POST /v1/webhooks/{id}", s.receive)
 	mux.HandleFunc("GET /v1/events", s.listEvents)
 	mux.HandleFunc("GET /v1/events/{id}", s.getEvent)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return obs.HTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)
 		if pattern == "" {
 			// Preserve the standard mux's method discovery for JSON errors.
@@ -63,7 +64,7 @@ func New(db DB, key []byte) (http.Handler, error) {
 			return
 		}
 		mux.ServeHTTP(w, r)
-	}), nil
+	})), nil
 }
 
 type routeError struct{ http.ResponseWriter }
@@ -103,7 +104,7 @@ func live(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]s
 func (s server) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if _, err := s.db.Exec(ctx, "SELECT 1 FROM integrations, events LIMIT 0"); err != nil {
+	if _, err := s.db.Exec(ctx, "SELECT events.correlation_id, events.traceparent FROM integrations, events, delivery_attempts LIMIT 0"); err != nil {
 		fail(w, 503, "not ready")
 		return
 	}

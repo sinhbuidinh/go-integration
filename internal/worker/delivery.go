@@ -6,6 +6,10 @@ import (
 	"errors"
 	"expvar"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"integration-hub/internal/obs"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,6 +18,7 @@ import (
 )
 
 type reservation struct {
+	httpStatus              int
 	id, version, generation int64
 	url                     string
 	payload                 []byte
@@ -86,6 +91,9 @@ func (r *reservation) reserve(ctx context.Context, tx pgx.Tx, m message, timeout
 	err = tx.QueryRow(ctx, `UPDATE events SET lease_version=lease_version+1,
  lease_until=clock_timestamp()+($2::bigint+4000)*interval '1 millisecond'
  WHERE id=$1 RETURNING lease_version`, m.EventID, timeout.Milliseconds()).Scan(&r.version)
+	if err == nil {
+		_, err = tx.Exec(ctx, "INSERT INTO delivery_attempts(event_id,lease_version,attempt) VALUES($1,$2,$3)", m.EventID, r.version, m.Attempt)
+	}
 	return "send", err
 }
 
@@ -93,19 +101,36 @@ var transient = errors.New("temporary destination failure")
 var rejected = errors.New("destination rejected event")
 var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func (r reservation) post(ctx context.Context, m message) error {
+func (r *reservation) post(ctx context.Context, m message) (cause error) {
+	start := time.Now()
+	ctx, span := obs.Start(ctx, obs.ID(ctx), "", "destination.post", trace.SpanKindClient)
+	defer span.End()
+	defer func() {
+		result := "success"
+		if cause != nil {
+			result = "error"
+			span.SetStatus(codes.Error, "delivery failed")
+		}
+		obs.Delivery.WithLabelValues(result).Observe(time.Since(start).Seconds())
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(r.payload))
 	if err != nil || req.URL.User != nil || req.URL.Hostname() == "" {
 		return rejected
 	}
 	req.Header.Set("Content-Type", "application/json")
 	// Only the durable retry path should replay a POST on a broken connection.
+	req.Header.Set(obs.Header, obs.ID(ctx))
+	if parent := obs.Parent(ctx); parent != "" {
+		req.Header.Set("traceparent", parent)
+	}
 	req.GetBody = nil
 	req.Header.Set("Idempotency-Key", fmt.Sprintf("hub-%d-%d", r.id, m.EventID))
 	resp, err := client.Do(req)
 	if err != nil {
 		return transient
 	}
+	r.httpStatus = resp.StatusCode
+	span.SetAttributes(attribute.Int("http.response.status_code", r.httpStatus))
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
@@ -183,10 +208,13 @@ func dispatch(ctx context.Context, db database, log *slog.Logger, timeout time.D
 	err = pgx.BeginFunc(recovery, db, func(tx pgx.Tx) error {
 		var err error
 		outcome, err = r.finish(recovery, tx, m, cause)
+		if err == nil {
+			_, err = tx.Exec(recovery, `UPDATE delivery_attempts SET finished_at=clock_timestamp(),outcome=$3,http_status=nullif($4::integer,0) WHERE event_id=$1 AND lease_version=$2`, m.EventID, r.version, outcome, r.httpStatus)
+		}
 		return err
 	})
 	if err == nil {
-		log.Info("destination result", "destination_id", r.id, "event_id", m.EventID, "circuit", r.state, "outcome", outcome, "error", cause, "delivery_total", countDecision(r.state, outcome))
+		log.Info("destination result", "destination_id", r.id, "event_id", m.EventID, "circuit", r.state, "outcome", outcome, "http_status", r.httpStatus, "error", cause, "delivery_total", countDecision(r.state, outcome))
 	}
 	return outcome, err
 }

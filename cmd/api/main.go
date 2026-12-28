@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"integration-hub/internal/obs"
 	"net"
 	"net/http"
 	"os"
@@ -39,12 +40,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	logger := bootstrap.Logger("api", cfg.LogLevel)
+	stop, err := obs.Run(ctx, "api", pool, logger)
+	if err != nil {
+		return err
+	}
+	defer stop()
 	listener, err := net.Listen("tcp", cfg.Address)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Address, err)
 	}
 
-	logger := bootstrap.Logger("api", cfg.LogLevel)
 	server := &http.Server{
 		Handler:           handler,
 		ReadTimeout:       10 * time.Second,

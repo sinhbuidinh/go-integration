@@ -1,0 +1,29 @@
+services:
+  api:
+    environment: &telemetry
+      METRICS_ADDR: ":9091"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports: ["127.0.0.1:9091:9091"]
+  worker:
+    environment: *telemetry
+    ports: ["127.0.0.1:9092:9091"]
+  rabbitmq:
+    volumes:
+      - ./deployments/obs/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    networks: [integration-hub-network]
+    ports: ["127.0.0.1:16686:16686"]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    networks: [integration-hub-network]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./deployments/obs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  grafana:
+    image: grafana/grafana:12.1.1
+    networks: [integration-hub-network]
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./deployments/obs/provisioning:/etc/grafana/provisioning:ro
+      - ./deployments/obs/dashboard.json:/var/lib/grafana/dashboards/hub.json:ro

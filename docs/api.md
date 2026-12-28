@@ -1,10 +1,12 @@
-# Phase 1 API
+# Integration Hub API
+
+See [Phase 5 observability](observability.md) for correlation headers, event fields and delivery history.
 
 Follow the [Docker setup](../README.md) first. The management and event read endpoints have no authentication. Keep this development service on localhost and use synthetic data.
 
 ## Database and keys
 
-Run `make migrate-up` after building the image. Check `make migrate-version` for version 1. The API never migrates on restart. The pinned golang-migrate CLI serializes migration runs with PostgreSQL advisory locks. `make migrate-down` rolls back one version. **Rolling back version 1 drops both tables and all their data.**
+Run `make migrate-up` after building the image. Check `make migrate-version` for version 4. The API never migrates on restart. The pinned golang-migrate CLI serializes migration runs with PostgreSQL advisory locks. `make migrate-down` rolls back one version. **Rolling back version 1 drops both tables and all their data.**
 
 Compose supplies PGHOST, PGUSER, PGPASSWORD, PGDATABASE and PGSSLMODE to pgx. The migration URL uses the same host and inherits credentials and database from the PG variables. The Compose WEBHOOK_KEY is a public development default. For private data, set a unique random 32-byte string in .env before creating integrations and keep it stable. AES-GCM uses a fresh random nonce per write. Changing the key makes existing secrets unreadable.
 
@@ -57,4 +59,4 @@ Errors use a single `error` string. Expect 400 for invalid input, 404 for missin
 - `internal/api/api.go` registers handlers, limits bodies and maps wrapped errors using errors.Is and errors.As. Request contexts carry cancellation into SQL calls.
 - `integrations.go` separates write input from public structs. Scan fills fields through pointers. List queries collect rows into slices.
 - `events.go` compares HMACs with hmac.Equal, then checks the active integration and encrypted secret again inside INSERT. PostgreSQL commits the insert as one statement. A unique constraint resolves concurrent retries. Only fixed SQL fragments are joined. Values travel separately as parameters.
-- `make test` runs unit and httptest checks. `make integration-test` also exercises the routes with a dedicated PostgreSQL connection and temporary tables derived from migration 1. Closing the connection tests the failure path and removes temporary data.
+- `make test` runs unit and httptest checks. `make integration-test` also exercises the routes with a dedicated PostgreSQL connection and temporary tables derived from migrations 1 through 4. Closing the connection tests the failure path and removes temporary data.

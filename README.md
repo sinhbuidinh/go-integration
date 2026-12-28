@@ -1,5 +1,7 @@
 # Go Integration Hub
 
+[Phase 5 monitoring, tracing, profiling and load report](docs/observability.md)
+
 Phase 4 adds optional HTTP delivery with shared destination limits and circuit breakers. The hub connects [signed webhooks and event queries](docs/api.md) to a [RabbitMQ worker](docs/worker.md) through a PostgreSQL transactional outbox. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
 
 ## Run with Docker

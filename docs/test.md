@@ -1,3 +1,5 @@
+[Verify the Phase 5 performance baseline in PowerShell](test/verify_phase5.md)
+
 # 1. Start the environment
 ```bash
 docker compose up -d --build

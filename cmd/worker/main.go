@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"integration-hub/internal/obs"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,6 +39,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return errors.New("cannot initialize database pool")
 	}
+	stop, err := obs.Run(ctx, "worker", db, logger)
+	if err != nil {
+		db.Close()
+		return err
+	}
+	defer stop()
 	logger.Info("worker started", "workers", cfg.Count, "timeout", cfg.Timeout)
 	done := make(chan error, 1)
 	go func() {

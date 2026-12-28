@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"integration-hub/internal/obs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +16,10 @@ import (
 )
 
 type Event struct {
+	Correlation     string          `json:"correlation_id"`
+	Attempt         int             `json:"attempt"`
+	Reason          *string         `json:"dead_reason,omitempty"`
+	Deliveries      json.RawMessage `json:"delivery_attempts,omitempty"`
 	ID              int64           `json:"id"`
 	IntegrationID   int64           `json:"integration_id"`
 	ProviderEventID string          `json:"provider_event_id"`
@@ -23,7 +29,7 @@ type Event struct {
 	Payload         json.RawMessage `json:"payload,omitempty"`
 }
 
-const eventFields = "id,integration_id,provider_event_id,event_type,status,received_at"
+const eventFields = "id,integration_id,provider_event_id,event_type,status,received_at,correlation_id,attempt,dead_reason"
 
 func verify(secret, raw []byte, signature string) bool {
 	hexSig, ok := strings.CutPrefix(signature, "sha256=")
@@ -72,16 +78,18 @@ func (s server) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Recheck configuration at insertion in case the secret rotated during verification.
-	row := s.db.QueryRow(ctx, `WITH saved AS (INSERT INTO events(integration_id,provider_event_id,event_type,payload,destination_id)
- SELECT id,$2,$3,$4,destination_id FROM integrations WHERE id=$1 AND webhook_secret=$5 AND status='active'
+	row := s.db.QueryRow(ctx, `WITH saved AS (INSERT INTO events(integration_id,provider_event_id,event_type,payload,destination_id,correlation_id,traceparent)
+ SELECT id,$2,$3,$4,destination_id,$6,$7 FROM integrations WHERE id=$1 AND webhook_secret=$5 AND status='active'
  RETURNING `+eventFields+`), queued AS (
  INSERT INTO outbox_messages(event_id) SELECT id FROM saved)
- SELECT * FROM saved`, n, in.ID, in.Type, raw, sealed)
+ SELECT * FROM saved`, n, in.ID, in.Type, raw, sealed, obs.ID(ctx), obs.Parent(ctx))
 	var e Event
-	if err := row.Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received); err != nil {
+	if err := row.Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received, &e.Correlation, &e.Attempt, &e.Reason); err != nil {
 		dbError(w, err)
 		return
 	}
+	obs.Accepted.Inc()
+	obs.Logger(ctx, slog.Default()).Info("accepted", "event_id", e.ID)
 	respond(w, 201, e)
 }
 
@@ -91,7 +99,7 @@ func (s server) getEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var e Event
-	err := s.db.QueryRow(r.Context(), "SELECT "+eventFields+",payload FROM events WHERE id=$1", n).Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received, &e.Payload)
+	err := s.db.QueryRow(r.Context(), "SELECT "+eventFields+` ,payload,coalesce((SELECT jsonb_agg(to_jsonb(a)-'event_id' ORDER BY lease_version) FROM delivery_attempts a WHERE event_id=events.id),'[]') FROM events WHERE id=$1`, n).Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received, &e.Correlation, &e.Attempt, &e.Reason, &e.Payload, &e.Deliveries)
 	if err != nil {
 		dbError(w, err)
 		return
@@ -145,7 +153,7 @@ func (s server) listEvents(w http.ResponseWriter, r *http.Request) {
 	items := []Event{}
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received); err != nil {
+		if err := rows.Scan(&e.ID, &e.IntegrationID, &e.ProviderEventID, &e.Type, &e.Status, &e.Received, &e.Correlation, &e.Attempt, &e.Reason); err != nil {
 			dbError(w, err)
 			return
 		}

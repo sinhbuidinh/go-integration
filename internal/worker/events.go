@@ -3,6 +3,10 @@ package worker
 import (
 	"context"
 	"errors"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"integration-hub/internal/obs"
+	"log/slog"
 	"math/rand/v2"
 	"time"
 
@@ -33,23 +37,33 @@ func publishNext(ctx context.Context, db database, publish publishFunc) (bool, e
 	}
 	defer tx.Rollback(ctx)
 	var m message
-	err = tx.QueryRow(ctx, `SELECT event_id,attempt FROM outbox_messages
+	var id, parent string
+	err = tx.QueryRow(ctx, `SELECT event_id,o.attempt,e.correlation_id,e.traceparent FROM outbox_messages o JOIN events e ON e.id=o.event_id
  WHERE published_at IS NULL AND available_at<=now()
- ORDER BY available_at,event_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&m.EventID, &m.Attempt)
+ ORDER BY available_at,event_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`).Scan(&m.EventID, &m.Attempt, &id, &parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	ctx, span := obs.Start(ctx, id, parent, "outbox.publish", trace.SpanKindProducer)
+	defer span.End()
 	if err = publish(ctx, m); err != nil {
+		span.SetStatus(codes.Error, "publish failed")
 		return false, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE outbox_messages SET published_at=clock_timestamp()
  WHERE event_id=$1 AND attempt=$2`, m.EventID, m.Attempt); err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	err = tx.Commit(ctx)
+	if err == nil {
+		obs.Logger(ctx, slog.Default()).Info("published", "event_id", m.EventID, "attempt", m.Attempt)
+	} else {
+		span.SetStatus(codes.Error, "outbox commit failed")
+	}
+	return true, err
 }
 
 const maxAttempts = 5

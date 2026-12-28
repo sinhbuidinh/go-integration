@@ -18,6 +18,7 @@ services:
       WEBHOOK_KEY: ${WEBHOOK_KEY:-local-development-only-key-00001}
       HTTP_HOST: 0.0.0.0
       HTTP_PORT: "8080"
+      ENABLE_PPROF: ${ENABLE_PPROF:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
@@ -52,6 +53,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-integration_hub_dev}
       PGDATABASE: ${POSTGRES_DB:-integration_hub}
       PGSSLMODE: disable
+      ENABLE_PPROF: ${ENABLE_PPROF:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       WORKER_COUNT: ${WORKER_COUNT:-4}
       JOB_TIMEOUT: ${JOB_TIMEOUT:-5s}
