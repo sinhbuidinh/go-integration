@@ -44,6 +44,7 @@ func New(db DB, key []byte) (http.Handler, error) {
 	}
 	s := server{db, box}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/startup", live)
 	mux.HandleFunc("GET /healthz", live)
 	mux.HandleFunc("GET /health/live", live)
 	mux.HandleFunc("GET /health/ready", s.ready)
@@ -104,7 +105,7 @@ func live(w http.ResponseWriter, _ *http.Request) { respond(w, 200, map[string]s
 func (s server) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if _, err := s.db.Exec(ctx, "SELECT events.correlation_id, events.traceparent FROM integrations, events, delivery_attempts LIMIT 0"); err != nil {
+	if _, err := s.db.Exec(ctx, obs.SchemaProbe); err != nil {
 		fail(w, 503, "not ready")
 		return
 	}

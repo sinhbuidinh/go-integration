@@ -1,0 +1,39 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ephemeral
+      PGSSLMODE: disable
+      TEST_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l cmd internal)"
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - run: go build ./...
+      - name: Build release images and verify repeatable migrations
+        run: |
+          for role in api worker migrate; do
+            docker build -f Dockerfile.$role -t hub-$role .
+          done
+          for _ in 1 2; do
+            docker run --rm --network host -e PGHOST -e PGUSER -e PGDATABASE -e PGPASSWORD -e PGSSLMODE hub-migrate
+          done
+          test "$(psql -Atc 'SELECT version FROM schema_migrations WHERE NOT dirty')" = 4

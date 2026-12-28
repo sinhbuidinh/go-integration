@@ -1,0 +1,45 @@
+x-runtime: &runtime
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 15s
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *runtime
+    image: ${HUB_IMAGE:-hub}-api:${RELEASE:?set RELEASE}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file:
+      - path: ${SECRET_DIR:?set SECRET_DIR}/api.env
+        format: raw
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+  worker:
+    <<: *runtime
+    image: ${HUB_IMAGE:-hub}-worker:${RELEASE:?set RELEASE}
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    env_file:
+      - path: ${SECRET_DIR}/worker.env
+        format: raw
+    environment:
+      WORKER_COUNT: ${WORKER_COUNT:-4}
+      JOB_TIMEOUT: ${JOB_TIMEOUT:-5s}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  migrate:
+    profiles: [release]
+    image: ${HUB_IMAGE:-hub}-migrate:${RELEASE:?set RELEASE}
+    build:
+      context: .
+      dockerfile: Dockerfile.migrate
+    read_only: true
+    cap_drop: [ALL]
+    env_file:
+      - path: ${SECRET_DIR}/migrate.env
+        format: raw

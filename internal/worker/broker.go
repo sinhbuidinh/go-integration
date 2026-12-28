@@ -9,9 +9,12 @@ import (
 	"integration-hub/internal/obs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"golang.org/x/sync/errgroup"
 )
@@ -67,11 +70,13 @@ func publisher(ch *amqp.Channel) (publishFunc, error) {
 	}, nil
 }
 
-func relay(ctx context.Context, db database, ch *amqp.Channel) error {
+func relay(ready *atomic.Pointer[amqp.Channel], ctx context.Context, db database, ch *amqp.Channel) error {
 	publish, err := publisher(ch)
 	if err != nil {
 		return err
 	}
+	ready.Store(ch)
+	defer ready.Store(nil)
 	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	for ctx.Err() == nil {
 		op, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -122,7 +127,7 @@ func handle(ctx context.Context, db database, log *slog.Logger, timeout time.Dur
 	return d.Ack(false)
 }
 
-func consume(ctx context.Context, db database, ch *amqp.Channel, log *slog.Logger, count int, timeout time.Duration) error {
+func consume(ready *atomic.Pointer[amqp.Channel], ctx context.Context, db database, ch *amqp.Channel, log *slog.Logger, count int, timeout time.Duration) error {
 	if err := ch.Qos(count, 0, false); err != nil {
 		return err
 	}
@@ -130,6 +135,8 @@ func consume(ctx context.Context, db database, ch *amqp.Channel, log *slog.Logge
 	if err != nil {
 		return err
 	}
+	ready.Store(ch)
+	defer ready.Store(nil)
 	group, ctx := errgroup.WithContext(ctx)
 	for range count {
 		group.Go(func() error {
@@ -140,6 +147,9 @@ func consume(ctx context.Context, db database, ch *amqp.Channel, log *slog.Logge
 				case d, ok := <-deliveries:
 					if !ok {
 						return amqp.ErrClosed
+					}
+					if ctx.Err() != nil {
+						return ctx.Err()
 					}
 					if err := handle(ctx, db, log, timeout, d); err != nil {
 						return err
@@ -184,15 +194,43 @@ func session(ctx context.Context, url string, run channelTask) error {
 	return run(ctx, ch)
 }
 
-func Serve(ctx context.Context, db database, log *slog.Logger, count int, timeout time.Duration) error {
+type Health struct {
+	publisher, consumer atomic.Pointer[amqp.Channel]
+}
+
+func (h *Health) Probes(root context.Context, db *pgxpool.Pool) http.Handler {
+	mux := http.NewServeMux()
+	live := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
+	mux.HandleFunc("GET /health/startup", live)
+	mux.HandleFunc("GET /health/live", live)
+	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
+		p, c := h.publisher.Load(), h.consumer.Load()
+		if root.Err() != nil || p == nil || c == nil || p.IsClosed() || c.IsClosed() {
+			w.WriteHeader(503)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if _, err := db.Exec(ctx, obs.SchemaProbe); err != nil || root.Err() != nil {
+			w.WriteHeader(503)
+			return
+		}
+		live(w, r)
+	})
+	return mux
+}
+
+func (h *Health) Serve(ctx context.Context, db database, log *slog.Logger, count int, timeout time.Duration) error {
 	url := os.Getenv("AMQP_URL")
 	if url == "" {
 		return errors.New("AMQP_URL is required")
 	}
 	var group errgroup.Group
 	for role, run := range map[string]channelTask{
-		"publisher": func(ctx context.Context, ch *amqp.Channel) error { return relay(ctx, db, ch) },
-		"consumer":  func(ctx context.Context, ch *amqp.Channel) error { return consume(ctx, db, ch, log, count, timeout) },
+		"publisher": func(ctx context.Context, ch *amqp.Channel) error { return relay(&h.publisher, ctx, db, ch) },
+		"consumer": func(ctx context.Context, ch *amqp.Channel) error {
+			return consume(&h.consumer, ctx, db, ch, log, count, timeout)
+		},
 	} {
 		group.Go(func() error {
 			for attempt := 1; ctx.Err() == nil; attempt = min(attempt+1, 5) {
@@ -224,7 +262,7 @@ func errorKind(err error) string {
 	var network net.Error
 	switch {
 	case errors.As(err, &broker):
-		return broker.Reason
+		return "broker"
 	case errors.As(err, &network):
 		return "network"
 	case errors.Is(err, context.DeadlineExceeded):

@@ -39,7 +39,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return errors.New("cannot initialize database pool")
 	}
-	stop, err := obs.Run(ctx, "worker", db, logger)
+	var health worker.Health
+	stop, err := obs.Run(ctx, "worker", db, logger, health.Probes(ctx, db))
 	if err != nil {
 		db.Close()
 		return err
@@ -48,7 +49,7 @@ func run(ctx context.Context) error {
 	logger.Info("worker started", "workers", cfg.Count, "timeout", cfg.Timeout)
 	done := make(chan error, 1)
 	go func() {
-		err := worker.Serve(ctx, db, logger, cfg.Count, cfg.Timeout)
+		err := health.Serve(ctx, db, logger, cfg.Count, cfg.Timeout)
 		db.Close()
 		done <- err
 	}()

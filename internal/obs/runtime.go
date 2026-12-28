@@ -85,7 +85,9 @@ func diagnostics(metrics http.Handler, profile bool) http.Handler {
 	return mux
 }
 
-func Run(ctx context.Context, service string, pool *pgxpool.Pool, logger *slog.Logger) (func(), error) {
+const SchemaProbe = "SELECT events.correlation_id,events.traceparent,outbox_messages.available_at,destinations.open_until FROM integrations,events,delivery_attempts,outbox_messages,destinations LIMIT 0"
+
+func Run(ctx context.Context, service string, pool *pgxpool.Pool, logger *slog.Logger, probes http.Handler) (func(), error) {
 	slog.SetDefault(logger)
 	addr := os.Getenv("METRICS_ADDR")
 	if addr == "" {
@@ -113,7 +115,12 @@ func Run(ctx context.Context, service string, pool *pgxpool.Pool, logger *slog.L
 	if profile {
 		runtime.SetMutexProfileFraction(10)
 	}
-	server := &http.Server{Handler: diagnostics(metrics, profile), ReadHeaderTimeout: 5 * time.Second}
+	mux := http.NewServeMux()
+	mux.Handle("/", diagnostics(metrics, profile))
+	if probes != nil {
+		mux.Handle("/health/", probes)
+	}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("diagnostics stopped", "error", err)

@@ -1,0 +1,16 @@
+FROM golang:1.25-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY internal internal
+COPY cmd/api cmd/api
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /hub ./cmd/api
+
+FROM alpine:latest
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /hub /hub
+USER 65532:65532
+ENV HTTP_HOST=0.0.0.0
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s CMD wget -q -O /dev/null http://127.0.0.1:8080/health/ready || exit 1
+ENTRYPOINT ["/hub"]

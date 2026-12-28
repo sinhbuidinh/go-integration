@@ -41,7 +41,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	logger := bootstrap.Logger("api", cfg.LogLevel)
-	stop, err := obs.Run(ctx, "api", pool, logger)
+	stop, err := obs.Run(ctx, "api", pool, logger, nil)
 	if err != nil {
 		return err
 	}
@@ -71,6 +71,7 @@ func run(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
 			return fmt.Errorf("shut down HTTP server: %w", err)
 		}
 		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
