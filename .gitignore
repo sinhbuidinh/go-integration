@@ -4,3 +4,16 @@
 *.env
 /secrets/
 *.dump
+
+# Codex Orchestrator & Night Shift runtime artifacts
+.orchestrator/runs/
+.orchestrator/TASK_STATUS.md
+.orchestrator/quarantine/
+.orchestrator/quota.json
+.orchestrator/alerts.log
+.orchestrator/night_shift.lock
+.orchestrator/*.tmp
+.orchestrator/__pycache__/
+
+# Isolated task worktrees (if placed inside repo parent/workspace)
+wt-orchestrator/

@@ -1,0 +1,1 @@
+{"id":"http-status","goal_file":"goals/day/02_http-status.md","scope_files":["internal/obs/context.go","internal/obs/status_test.go"],"units":15}
