@@ -45,7 +45,7 @@ Ghi nhận ngày 29/12/2026 trên Docker Desktop. Đây là kết quả của l�
 | `codex sandbox linux -- echo sandbox-ok` trong runner | In `sandbox-ok` với Landlock |
 | `python3 -m unittest discover -s .orchestrator` | 16/16 đạt, gồm tách ca, duyệt spec, chống trùng trước khi trừ quota, retry, quarantine, ngân sách và xử lý giới hạn |
 | `python3 .orchestrator/smoke.py` | 2/2 worktree tạm đạt `READY_FOR_PR` |
-| `actionlint .github/workflows/night-shift-pr-gate.yml` trong image actionlint 1.7.7 | Mã thoát 0 |
+| `actionlint .github/workflows/pr-scope-and-secrets.yml` trong image actionlint 1.7.7 | Mã thoát 0 |
 | Chạy script kiểm tra diff của workflow trên repo Git tạm | 5/5 đúng kỳ vọng. Cho qua file Go thông thường, chặn `.env`, artifact trong `.orchestrator/runs/`, migration và API key giả |
 
 ### 2.1. Ví dụ khi kiểm thử thành công
@@ -77,7 +77,7 @@ correlation-boundaries READY_FOR_PR
 
 Nếu cả hai queue cùng khai báo ID `http-status`, thông báo minh họa là `ValueError: Duplicate task ID: http-status`. Giữ task ở một queue và đặt goal trong thư mục cùng ca, sau đó chạy lại `task_cli.py list`.
 
-**Một task đạt gate cục bộ vẫn có thể bị chặn trên GitHub.** Ví dụ, `worker-bounds` được phép sửa `internal/config/worker_test.go` theo queue. Nếu PR từ `night/worker-bounds` thay đổi file đó, [Night Shift PR gate](../.github/workflows/night-shift-pr-gate.yml) bảo vệ toàn bộ `internal/config/` và dự kiến báo lỗi sau.
+**Một task đạt gate cục bộ vẫn có thể bị chặn trên GitHub.** Ví dụ, `worker-bounds` được phép sửa `internal/config/worker_test.go` theo queue. Nếu PR từ `night/worker-bounds` thay đổi file đó, [PR scope and secrets](../.github/workflows/pr-scope-and-secrets.yml) bảo vệ toàn bộ `internal/config/` và dự kiến báo lỗi sau.
 
 ```text
 ::error::Sensitive file requires separate review
