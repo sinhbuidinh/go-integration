@@ -1,12 +1,20 @@
 # Go Integration Hub
 
+[Điều phối task ngày và đêm bằng Docker](.orchestrator/README.md) · [Kết quả kiểm thử và ví dụ đầu ra](.orchestrator/TEST_RESULTS.md)
+
 [Phase 6 deployment, rollback, backup and incident runbooks](docs/deployment.md)
 
 [Phase 5 monitoring, tracing, profiling and load report](docs/observability.md)
 
 Phase 4 adds optional HTTP delivery with shared destination limits and circuit breakers. The hub connects [signed webhooks and event queries](docs/api.md) to a [RabbitMQ worker](docs/worker.md) through a PostgreSQL transactional outbox. See the [phase plan](docs/plan.md), [architecture](docs/architecture.md), and [bootstrap decision](docs/adr/0001-development-runtime.md).
 
-## Run with Docker
+**Contents · 3 sections**
+
+1. [Run with Docker](#1-run-with-docker)
+2. [Edit, test, and stop](#2-edit-test-and-stop)
+3. [Run either Go command](#3-run-either-go-command)
+
+## 1. Run with Docker
 
 Use Docker with Linux containers and the Compose plugin. Run these commands from the repository root.
 
@@ -27,7 +35,7 @@ Defaults work without an environment file. To change published ports, logging, o
 
 The API listens on port 8080 inside its container. `API_PORT` controls the localhost port on the host. A container on the Compose network can reach PostgreSQL at `postgres:5432` through Docker service discovery. A host client uses `127.0.0.1` and the published `POSTGRES_PORT`.
 
-## Edit, test, and stop
+## 2. Edit, test, and stop
 
 ```sh
 docker compose exec api sh
@@ -44,7 +52,7 @@ The repository bind mount lets Air see host edits. Air polls for application Go 
 
 Named volumes keep PostgreSQL data and Go caches across `docker compose down` and subsequent startup. `down` removes containers and the project network. `stop` leaves containers available for `start`. The init process forwards termination to Air, which interrupts its child and allows it time to exit. PostgreSQL runs on its own lifecycle when the API reloads.
 
-## Run either Go command
+## 3. Run either Go command
 
 With Go 1.25 or later installed on the host, run either command in its own terminal. Press Ctrl+C to stop it.
 

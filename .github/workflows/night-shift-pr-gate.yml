@@ -1,0 +1,84 @@
+name: PR scope and secrets
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  night-shift-gate:
+    name: scope-and-secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check PR paths and added lines
+        shell: bash
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Compare only PR changes. Treat renames as deletion plus addition.
+          diff=(git diff --no-renames --no-ext-diff --no-textconv)
+          range="$BASE...$HEAD_SHA"
+          "${diff[@]}" --name-only -z "$range" -- > "$RUNNER_TEMP/paths"
+          shopt -s nocasematch
+          while IFS= read -r -d '' path; do
+            case "/$path" in
+              */.env.example) ;;
+              */.env|*/.env.*|*.env|*/secrets/*|*.pem|*.key|*.p12|*.pfx|*.dump|*/id_rsa|*/id_ed25519)
+                echo "::error::Potential credential or dump file"; exit 1 ;;
+              /.orchestrator/runs/*|/.orchestrator/quarantine/*|/.orchestrator/quota.json|/.orchestrator/alerts.log|/.orchestrator/*.lock|/.orchestrator/TASK_STATUS.md|/.orchestrator/__pycache__/*|/wt-orchestrator/*|/tmp/*)
+                echo "::error::Local runtime files are protected"; exit 1 ;;
+            esac
+            case "$PR_BRANCH" in day/*|night/*) ;; *) continue ;; esac
+            case "/$path" in
+              /.orchestrator/*|/.github/*|/AGENTS.md|/.gitignore|/migrations/*|/internal/config/*|*/auth/*|*/security/*|*/auth.go|/go.mod|/go.sum|/Dockerfile*)
+                echo "::error::Sensitive file requires separate review"; exit 1 ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
+
+          "${diff[@]}" --text --unified=0 --no-color "$range" -- > "$RUNNER_TEMP/added.diff"
+          # Use the approved queue from the base commit, never the PR copy.
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          shift, separator, task = os.environ["PR_BRANCH"].partition("/")
+          shift = shift.lower()
+          if shift in ("day", "night") and separator:
+              queue = f"{os.environ['BASE']}:.orchestrator/queue.{shift}.jsonl"
+              rows = subprocess.check_output(["git", "show", queue]).splitlines()
+              tasks = [json.loads(row) for row in rows if row.strip()]
+              scopes = [t["scope_files"] for t in tasks if t["id"] == task]
+              if len(scopes) != 1 or not isinstance(scopes[0], list) or not scopes[0]:
+                  raise SystemExit("Missing or ambiguous task scope")
+              def matches(path, rule):
+                  if rule.endswith("/"):
+                      return path.startswith(rule)
+                  return re.fullmatch(re.escape(rule).replace(r"\*", "[^/]*"), path)
+
+              paths = (Path(os.environ["RUNNER_TEMP"]) / "paths").read_bytes()
+              for path in paths.decode().split("\0")[:-1]:
+                  if not (path.startswith(("cmd/", "internal/")) and path.endswith(".go")
+                          and any(matches(path, rule) for rule in scopes[0])):
+                      raise SystemExit("Changed file outside approved task scope")
+
+          secret = re.compile(
+              rb"-{5}begin (?:[a-z0-9-]+ )*private key-{5}|(?:akia|asia)[a-z0-9]{16}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|"
+              rb"""(?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]+\s*["']?[a-z0-9_+./-]{12,}""",
+              re.I,
+          )
+          with (Path(os.environ["RUNNER_TEMP"]) / "added.diff").open("rb") as diff:
+              if any(line.startswith(b"+") and secret.search(line) for line in diff):
+                  raise SystemExit("::error::Possible secret in added lines")
+          PY
+

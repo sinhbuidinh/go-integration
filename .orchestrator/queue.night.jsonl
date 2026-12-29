@@ -1,0 +1,2 @@
+{"id":"worker-bounds","goal_file":"goals/night/00_worker-bounds.md","scope_files":["internal/config/worker_test.go"],"units":10}
+{"id":"correlation-boundaries","goal_file":"goals/night/01_correlation-boundaries.md","scope_files":["internal/obs/correlation_test.go"],"units":10}

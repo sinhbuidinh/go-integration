@@ -1,0 +1,13 @@
+services:
+  runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.orchestrator
+    init: true
+    volumes:
+      - .:/workspace/repo
+      - runner-home:/home/runner
+      - runner-trees:/workspace/wt-orchestrator
+volumes:
+  runner-home:
+  runner-trees:
